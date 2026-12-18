@@ -22,6 +22,8 @@ from beam_verifier.benchmarks import registry as benchmarks_registry
 from beam_verifier.benchmarks.scaffolds import base
 from beam_verifier.functional_tests import constants
 from beam_verifier.reporting import run_store
+from beam_verifier.token_parity import scoring
+from beam_verifier.token_parity.adapters import registry as scoring_registry
 
 console = rich.console.Console()
 
@@ -79,7 +81,7 @@ class _MultiValueCommand(click.Command):
 @click.group(context_settings=CTX)
 @click.version_option(package_name="beam-verifier")
 def cli():
-    """beam-verifier — eval a model's scores, or verify an endpoint's functionality."""
+    """Evaluate benchmarks, verify endpoint behavior, and measure distribution fidelity."""
 
 
 def check_endpoint(base_url: str, model_name: str, api_key: str) -> bool:
@@ -555,6 +557,98 @@ def _endpoint_url(ctx: click.Context, param: click.Parameter, value: str | None)
     return value
 
 
+@cli.command(name="token-parity", cls=_MultiValueCommand)
+@click.option("--score-url", required=True, callback=_endpoint_url, help="Exact HTTP scoring route.")
+@click.option(
+    "--score-format",
+    type=click.Choice(scoring_registry.ADAPTERS),
+    required=True,
+    help="Request and response format supported at the exact scoring URL.",
+)
+@click.option(
+    "--score-representation",
+    type=click.Choice(["logprobs", "logits"]),
+    default="logprobs",
+    show_default=True,
+    help="How to interpret pre-sampling scores. For dense, this must match the response's representation field.",
+)
+@options.model_name_option
+@options.model_kwargs_option
+@options.api_key_option
+@click.option(
+    "--dataset", "source", required=True, help="HF dataset ID (<org>/<repo>[@<rev>]) or local oracle directory."
+)
+@click.option("--revision", help="Optional HF dataset revision (commit SHA, branch, or tag; defaults to latest).")
+@click.option("--subset", default="smoke", show_default=True)
+@click.option("--configuration", multiple=True, help="Operator-supplied deployment detail (repeatable, recorded only).")
+@click.option(
+    "--timeout",
+    type=click.IntRange(min=1),
+    default=constants.REQUEST_TIMEOUT_SECONDS,
+    show_default=True,
+    help="HTTP timeout in seconds.",
+)
+@click.option(
+    "--output-dir", type=click.Path(path_type=pathlib.Path), help="Directory for kl.json and positions.jsonl."
+)
+def token_parity_command(
+    score_url: str,
+    score_format: str,
+    score_representation: scoring.Representation,
+    model_kwargs: tuple[str, ...],
+    model_name: str,
+    api_key: str,
+    source: str,
+    revision: str | None,
+    subset: str,
+    configuration: tuple[str, ...],
+    timeout: int,
+    output_dir: pathlib.Path | None,
+) -> None:
+    """Compare next-token distributions using full-vocabulary KL divergence and top-1 agreement.
+
+    Use teacher forcing to report KL(reference || deployment) in nats and exact
+    top-1 agreement at selected positions in the reference dataset.
+    """
+    import httpx  # noqa: PLC0415
+
+    from beam_verifier.token_parity import runner  # noqa: PLC0415
+
+    try:
+        parsed_kwargs = options.parse_model_kwargs(model_kwargs)
+        raw_headers = parsed_kwargs.pop("extra_headers", None)
+        if raw_headers is not None and not isinstance(raw_headers, dict):
+            raise ValueError("extra_headers must be a mapping")
+        extra_headers = {str(k): str(v) for k, v in (raw_headers or {}).items()}
+        adapter = scoring_registry.ADAPTERS[score_format](parsed_kwargs, score_representation)
+    except scoring.UnsupportedScoring as error:
+        raise click.BadParameter(str(error), param_hint="--score-representation") from error
+    except ValueError as error:
+        raise click.BadParameter(str(error), param_hint="--model-kwargs") from error
+    directory = output_dir or run_store.new_run_dir(model_name, "token-parity")
+    run = runner.Run(source, revision, subset, model_name, score_url, adapter, configuration, directory)
+    headers = httpx.Headers({"Authorization": f"Bearer {api_key}"})
+    headers.update(extra_headers)
+    try:
+        with httpx.Client(headers=headers, timeout=timeout) as client:
+            result = runner.measure(run, client, click.echo)
+    except FileExistsError as error:
+        raise click.ClickException(f"Output file already exists in {directory}") from error
+    click.echo(
+        f"{result['status']}: {result['completed_cases']}/{result['expected_cases']} cases, "
+        f"{result['completed_positions']}/{result['expected_positions']} positions"
+    )
+    if isinstance(summary := result["kl_nats"], dict):
+        click.echo(
+            f"KL(reference || deployment), nats: mean {summary['mean']:.8g}, p99 {summary['p99']:.8g}, max {summary['max']:.8g}"
+        )
+    if isinstance(top1 := result.get("top1_agreement"), (int, float)):
+        click.echo(f"Top-1 agreement: {100.0 * top1:.2f}%")
+    click.echo(f"Report: {directory / 'kl.json'}")
+    if result["status"] != "completed":
+        raise click.ClickException(str(result["error"]))
+
+
 @cli.command(name="verify", cls=_MultiValueCommand, context_settings={**CTX, "ignore_unknown_options": True})
 @click.option("--base-url", metavar="URL", help="OpenAI-compatible base URL, ending in /v1.")
 @click.option("--model-name", "model_name", metavar="NAME", help="Model id; required for API tests.")
@@ -565,12 +659,7 @@ def _endpoint_url(ctx: click.Context, param: click.Parameter, value: str | None)
 @click.option(
     "--completions-url", callback=_endpoint_url, help="Exact raw completions URL; runs Harmony generation checks."
 )
-@click.option(
-    "--api-key",
-    envvar="REFLECTION_API_KEY",
-    default="EMPTY",
-    help="API key; defaults to $REFLECTION_API_KEY, else 'EMPTY'.",
-)
+@options.api_key_option
 @options.model_kwargs_option
 @click.argument("pytest_args", nargs=-1, type=click.UNPROCESSED)
 def verify_command(

@@ -2,33 +2,16 @@
 
 # Beam Verifier
 
-Verify a live Beam endpoint along 2 dimensions:
+Choose a check for your deployment.
 
-- **Functional correctness** `beam-verifier verify` runs functional tests —
-parameter acceptance, request validation, chat, tool calling, structured
-output, `tool_choice`, multi-turn, and streaming.
-- **Performance** `beam-verifier eval` reproduces benchmark numbers
-(GPQA-Diamond, AIME, SWE-bench Pro) in their
-pre-defined settings, using [Mirror](https://github.com/reflection-oss/mirror) as the agent for coding benchmarks.
+| Command | What it checks | Endpoint |
+| --- | --- | --- |
+| [`verify`](#verify) | Request handling, streaming, tool calls and structured output | OpenAI-compatible chat, or individual parser, formatter and completions routes |
+| [`eval`](#eval) | Benchmark scores on GPQA Diamond, AIME 2026 and SWE-bench Pro | OpenAI-compatible chat |
+| [`token-parity`](#token-parity) | Full next-token distributions against a fixed reference | [SGLang, vLLM or dense scoring](#score-formats) |
 
-`beam-verifier` integrates [InspectAI](https://github.com/UKGovernmentBEIS/inspect_ai) for GPQA-Diamond and AIME, and [Harbor](https://github.com/harbor-framework/harbor) for SWE-bench Pro.
-
-Mirror is bundled with its own Linux x86-64/ARM64 runtime
-for installation and execution inside task sandboxes.
-
-The only requirement is an OpenAI-compatible `/v1/chat/completions` endpoint.
-
-For walkthroughs, endpoint contracts, configuration, and troubleshooting, see
-the [Beam Verifier developer docs](https://developers.reflection.ai/beam-verifier).
-
-## Table of Contents
-
-- [Install](#install)
-- [Verify](#verify)
-- [Eval](#eval)
-- [Results](#results)
-
-
+See [Install](#install) to get started and [Results](#results) to read saved runs.
+Run `beam-verifier --help` for the command list.
 
 ## Install
 
@@ -143,16 +126,79 @@ beam-verifier eval --resume .runs/<run-directory> \
 
 
 
-## Results
+## Token parity
 
-Runs are saved under `.runs/` in the current directory. Inspect the latest run
-or write a self-contained HTML report:
+`beam-verifier token-parity` compares full next-token distributions at fixed
+prefixes using teacher forcing. Lower **KL(reference ‖ deployment)** means
+closer agreement on those prefixes. The [report](#results) gives measurements
+without imposing a pass/fail threshold.
+
+Use a [reference dataset](beam_verifier/token_parity/README.md)
+for the same checkpoint and tokenizer. The examples use the default `smoke`
+subset from a local directory containing `oracle.json`. For a Hugging Face
+dataset, use `--dataset "$DATASET_ID"` with an `org/repo` ID.
+
+### Score formats
+
+HTTP examples for [SGLang](beam_verifier/token_parity/README.md#sglang) ·
+[vLLM](beam_verifier/token_parity/README.md#vllm) ·
+[Dense](beam_verifier/token_parity/README.md#dense)
+
+Choose the format your endpoint supports and pass its exact URL. The verifier
+expects logprobs by default. Use `--score-representation logits` only when a
+vLLM or dense endpoint already returns raw logits.
+
+#### SGLang
+
+The `/generate` endpoint must support `token_ids_logprob_rows` and return
+the original prompt token IDs.
 
 ```bash
-beam-verifier view .runs/<run>
-beam-verifier report .runs/<run> -o report.html
+beam-verifier token-parity --score-format sglang \
+  --score-url http://localhost:8000/generate \
+  --model-name demo --dataset ./oracle
 ```
 
-Use `beam-verifier --help` for the
-command list and the [developer docs](https://developers.reflection.ai/beam-verifier)
-for full walkthroughs, every flag, and troubleshooting.
+#### vLLM
+
+Start vLLM with `--max-logprobs -1`. It returns scores for every prompt
+position after the first, so large requests may need a longer timeout.
+
+```bash
+beam-verifier token-parity --score-format vllm \
+  --score-url http://localhost:8000/v1/completions \
+  --model-name demo --dataset ./oracle --timeout 1800
+```
+
+#### Dense
+
+```bash
+beam-verifier token-parity --score-format dense \
+  --score-url http://localhost:8000/score \
+  --model-name demo --dataset ./oracle --score-representation logits
+```
+
+## Results
+
+By default the verifier saves runs under `.runs/` at the package root when
+it can locate one, or in the current directory otherwise.
+
+**Verify and eval** write `run.json`. Inspect the latest such run or pass
+a specific run directory to either command.
+
+```bash
+beam-verifier view
+beam-verifier report -o report.html
+```
+
+**Token parity** writes two files directly in the run directory.
+
+- `kl.json` records the reference metadata, dataset revision, scoring format, coverage,
+  per-case summaries, overall mean, p99 and maximum KL in nats, and exact top-1 agreement.
+- `positions.jsonl` records the case ID, logit position, next token ID, prefix
+  length, KL, top-1 token IDs, and top-1 agreement for each completed position.
+
+The verifier pools all scored positions. It linearly interpolates p99 at
+zero-based rank `0.99 × (n − 1)` and groups prefix lengths into 1–128,
+129–1,024 and 1,025+ tokens. An incomplete measurement exits unsuccessfully
+and records the error and available coverage in `kl.json`.

@@ -51,7 +51,7 @@ ENDPOINT_COMMANDS = ("eval", "verify")
 
 
 def test_cli_exposes_endpoint_evaluation_and_reporting_commands():
-    assert set(cli.cli.commands) == {"verify", "eval", "list-datasets", "view", "report"}
+    assert set(cli.cli.commands) == {"verify", "eval", "list-datasets", "view", "report", "token-parity"}
 
 
 def test_version_reports_the_installed_distribution_without_an_endpoint():

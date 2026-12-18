@@ -184,7 +184,7 @@ class MirrorBuildHook(interface.BuildHookInterface):
             )
             if supplied is None:
                 if shutil.which("go") is None:
-                    raise RuntimeError("Building a checkout requires Go 1.25+ or BEAM_VERIFIER_TUNNEL_BINARIES")
+                    raise RuntimeError("Building a checkout requires Go 1.26+ or BEAM_VERIFIER_TUNNEL_BINARIES")
                 subprocess.run(
                     [
                         "go",

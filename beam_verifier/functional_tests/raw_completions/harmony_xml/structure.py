@@ -26,8 +26,8 @@ _START_ASSISTANT = f"{_START}assistant"
 _TOOL_HEADER_PREFIX = "assistant to="
 # Tool recipients preserve declared names, including dotted names such as web.search.
 _NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]*")
-# XML parameter names may also begin with a digit.
-_PARAMETER_NAME_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*")
+# XML parameter names may also begin with a digit or a dash.
+_PARAMETER_NAME_RE = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*")
 _RFL_TAG_RE = re.compile(
     r'<rfl:parameter name="([^"]*)">\n(.*?)\n(?:</rfl:parameter>|(?=<rfl:parameter name="))',
     re.DOTALL,

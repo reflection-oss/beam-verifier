@@ -11,6 +11,16 @@ from typing import Any
 
 import click
 
+api_key_option = click.option(
+    "--api-key",
+    envvar="REFLECTION_API_KEY",
+    default="EMPTY",
+    help="API key; defaults to $REFLECTION_API_KEY, else 'EMPTY'.",
+)
+model_name_option = click.option(
+    "--model-name", required=True, metavar="NAME", help="Model id, exactly as the endpoint names it."
+)
+
 
 def endpoint_arguments(func):
     """Shared `--base-url` / `--model-name` / `--api-key` options."""
@@ -21,21 +31,7 @@ def endpoint_arguments(func):
         metavar="URL",
         help="OpenAI-compatible base URL, ending in /v1.",
     )(func)
-    func = click.option(
-        "--model-name",
-        "model_name",
-        required=True,
-        metavar="NAME",
-        help="Model id, exactly as the endpoint names it.",
-    )(func)
-    func = click.option(
-        "--api-key",
-        "api_key",
-        envvar="REFLECTION_API_KEY",
-        default="EMPTY",
-        help="API key; defaults to $REFLECTION_API_KEY, else 'EMPTY'.",
-    )(func)
-    return func
+    return api_key_option(model_name_option(func))
 
 
 def kwargs_option(channel: str, description: str):
@@ -62,10 +58,10 @@ def kwargs_option(channel: str, description: str):
 model_kwargs_option = kwargs_option(
     "model",
     "Request field sent with each model request, named as the OpenAI schema names it "
-    "(e.g. temperature=0.6). An engine option outside that schema goes in extra_body, which every "
+    "(e.g. seed=7). An engine option outside that schema goes in extra_body, which every "
     "engine forwards into the request body: extra_body={no_stop_trim: true} for SGLang, "
     "extra_body={include_stop_str_in_output: true} for vLLM. Merged over the request options the "
-    "command already builds: nested mappings merge per key and any other value replaces.",
+    "command already builds. Nested mappings merge per key. Token parity reserves its scoring fields.",
 )
 
 
