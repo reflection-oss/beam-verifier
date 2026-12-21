@@ -273,6 +273,14 @@ def test_parameter_values_may_contain_lt() -> None:
     ).ok
 
 
+def test_parameter_name_may_begin_with_a_dash() -> None:
+    """Tools may name parameters after command-line flags, such as `-A`."""
+    assert structure.validate_completion(
+        _ANALYSIS + _tool_call(body='<rfl:parameter name="-A">\n8\n</rfl:parameter>'),
+        tools=["weather"],
+    ).ok
+
+
 def test_parameter_elements_may_be_separated_by_whitespace() -> None:
     """Whitespace between `rfl:parameter` elements is still a legal body."""
     body = '<rfl:parameter name="city">\nLondon\n</rfl:parameter> \n\t <rfl:parameter name="days">\n3\n</rfl:parameter>'

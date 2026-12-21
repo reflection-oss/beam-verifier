@@ -21,14 +21,14 @@ if ! command -v go >/dev/null && [[ -z "${BEAM_VERIFIER_TUNNEL_BINARIES:-}" ]]; 
   case "$(uname -sm)" in
     'Linux x86_64')
       GO_ARCH=amd64
-      GO_SHA256=234828b7a89e0e303d2556310ee549fbcf253d28de937bac3da13d6294262ac1
+      GO_SHA256=ccfe7ae822d2c2f41f4fe7c956199967a4dac22d0ee0d2b2bfdb440aab3b20c5
       ;;
     'Linux aarch64')
       GO_ARCH=arm64
-      GO_SHA256=8b5884aef89600aef5b0b051fb971f11f49bb996521e911f30f02a66884f7bd2
+      GO_SHA256=3f4227ce7b206a513e794f1393adb473a07b46e94d18bd15d1c684bbb7319797
       ;;
     *)
-      echo 'error: install Go 1.25+ before running checkout CI' >&2
+      echo 'error: install Go 1.26+ before running checkout CI' >&2
       exit 1
       ;;
   esac
@@ -37,7 +37,7 @@ import shutil
 import sys
 import urllib.request
 
-with urllib.request.urlopen(f"https://go.dev/dl/go1.25.12.linux-{sys.argv[1]}.tar.gz", timeout=60) as source:
+with urllib.request.urlopen(f"https://go.dev/dl/go1.26.10.linux-{sys.argv[1]}.tar.gz", timeout=60) as source:
     with open(sys.argv[2], "wb") as target:
         shutil.copyfileobj(source, target)
 PYTHON

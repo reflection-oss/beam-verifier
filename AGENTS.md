@@ -1,9 +1,9 @@
 # Agent Guide
 
-beam-verifier validates model deployments behind OpenAI-compatible
-endpoints: `beam-verifier verify` runs functional conformance tests and
-`beam-verifier eval` reproduces benchmark scores. The only required
-integration point is a `/v1/chat/completions` base URL.
+beam-verifier validates model deployments over HTTP. `beam-verifier verify`
+runs functional conformance tests, `beam-verifier eval` reproduces benchmark
+scores, and `beam-verifier token-parity` measures teacher-forced KL divergence
+using a full-vocabulary scoring endpoint and a pinned reference dataset.
 
 ## Commands
 
@@ -87,21 +87,21 @@ a channel more than one command offers gets a module-level decorator there, as
 YAML-decoded) lands in `EvalSettings.harness_kwargs` and is forwarded verbatim by the
 dataset's scaffold to its library's API — InspectAI's `eval()` — winning over the dedicated flags on
 a name collision. Never add a dedicated flag for a knob this already reaches.
-- **Model request options are one channel.** `--model-kwargs KEY=VALUE` is
-offered by every command that issues model requests — `eval` and `verify`, through the shared `cli.model_kwargs_option` — and lands in
-`EvalSettings.model_kwargs`: options sent with each model request, whichever
-component makes the request. Every layer with tunable model requests forwards it through
-`options.merge_options` (nested mappings merge per key, any other
-value replaces) to the layer its library sends with each request — InspectAI's
-generate config in its runner,
-the request body in `functional_tests.completions` and the raw-completions
-suite. A new dataset, scaffold or suite honors the flag by calling the merge
+- **Model request options are one channel.** `eval`, `verify` and `token-parity`
+share `options.model_kwargs_option` and `options.parse_model_kwargs`. The first
+two merge request fields into InspectAI's generate config or the functional
+test request body with `options.merge_options`. Token parity adapters validate
+request fields once per run and reserve the inputs needed for scoring.
+A new dataset, scaffold or suite honors the flag by calling the merge
 where its model request options are built. There is one spelling for each option:
 a field the OpenAI schema defines is named directly, and anything else is an
 engine option carried in `extra_body`, which every engine forwards into the
 request body. Nothing routes between the two — an option on the wrong side is
 an error naming the spelling to use, so the same flag means the same thing on
 every command.
+- **Token parity formats** implement `scoring.ScoringAdapter` and register their
+classes in `token_parity/adapters/registry.py`. The CLI reads its choices from
+that registry. Keep score interpretation local and engine details in the adapter.
 - **Scaffold modules import light.** The dataset table imports every scaffold
 module, so an eval library (InspectAI) is imported inside `__call__`,
 when the dataset actually runs — `list-datasets` must stay instant.

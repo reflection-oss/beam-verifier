@@ -30,7 +30,8 @@ paste here
 ### Where does this touch? (optional)
 (check any that apply)
 - [ ] `verify` — functional tests (parameter acceptance, validation, chat, tool calling, structured output, `tool_choice`, multi-turn, streaming)
-- [ ] `eval` — GPQA-Diamond / AIME / mathematics and long-context datasets
+- [ ] `eval` — GPQA Diamond / AIME 2026 / SWE-bench Pro
+- [ ] `token-parity` — reference datasets, scoring endpoints and KL reports
 - [ ] Raw parsing/formatting suites (`--parse-url`, `--format-url`, `--completions-url`)
 - [ ] CLI / reporting / run resume
 - [ ] Other
